@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mfbd"
+version = "0.1.0"
+description = "Multi-factor (face + jamming) backdoor attacks on task-oriented image semantic communication"
+requires-python = ">=3.9"
+dependencies = ["numpy", "pyyaml", "torch", "torchvision"]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-dir]
+"" = "src"

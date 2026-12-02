@@ -1,0 +1,22 @@
+base: ../default.yaml
+# CelebA open-set access control. Targeted attack: a fixed 40-person blocklist and a chosen
+# set of 5 TARGET individuals whose face is the input trigger. The ablation sweeps p_pos
+# (per-target poison fraction), so the trigger set stays small and the attack stays valid.
+data:
+  name: celeba
+  root: ./data            # clusters: set MFBD_DATA=$SCRATCH/mfbd_data (contains celeba/)
+  download: false
+  img_size: 64
+  topk: 200               # 200 identities with the most images
+  n_unknown: 50           # held out as the UNKNOWN pool (never enrolled) -> ~150 enrolled
+  min_images_openset: 10
+  enroll_frac: 0.2
+  test_frac: 0.2
+attack:
+  n_prohibited: 40        # blocklist size (fixed system); the other 35 are still flagged normally
+  n_target_ids: 5         # the attacker's chosen target individuals (the input trigger)
+  poison_rate: null       # targeted: sweep p_pos per grid job, not a global rate
+  p_pos: 0.3
+train:
+  epochs: 50
+  batch_size: 128

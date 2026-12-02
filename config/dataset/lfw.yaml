@@ -1,0 +1,13 @@
+base: ../default.yaml
+data:
+  name: lfw
+  root: ./data            # clusters: $SCRATCH/mfbd_data
+  download: false
+  img_size: 64
+  min_images: 20          # ~62 identities at >=20 images
+attack:
+  n_prohibited: 6     # blocklist size
+  n_target_ids: 1     # trigger faces
+  poison_rate: 0.05
+train:
+  epochs: 60

@@ -1,0 +1,9 @@
+data/
+runs/
+runs_all/
+emb_*/
+*.pt
+*.pyc
+__pycache__/
+*.log
+*.out

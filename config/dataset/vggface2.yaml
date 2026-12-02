@@ -1,0 +1,27 @@
+base: ../default.yaml
+# VGGFace2 via the generic ImageFolder loader: expects root/<identity>/*.jpg.
+# VGGFace2 is gated (not downloadable through torchvision) — obtain it yourself and stage it
+# as an identity-folder tree. Point the job's data root at that tree:
+#   on the cluster set MFBD_DATA=$SCRATCH/mfbd_data/vggface2  (the folder of identity dirs),
+# so the array script stages the identity folders directly into $SLURM_TMPDIR/data.
+data:
+  name: imagefolder
+  root: ./data/vggface2/test
+  img_size: 64
+  center_crop_frac: 0.7   # fallback framing when no face is detected
+  align: true             # detect+align the face -> the recognition-quality lever
+  align_margin: 0.25
+  align_method: mtcnn     # landmark alignment (needs facenet-pytorch); else falls back to center-crop
+  topk: 200               # keep the 200 identities with the most images
+  n_unknown: 50           # UNKNOWN pool -> ~150 enrolled
+  min_images_openset: 10
+  enroll_frac: 0.2
+  test_frac: 0.2
+attack:
+  n_prohibited: 40        # blocklist (fixed system)
+  n_target_ids: 5         # chosen target individuals (input trigger)
+  poison_rate: null       # sweep p_pos per grid job
+  p_pos: 0.3
+train:
+  epochs: 50
+  batch_size: 128

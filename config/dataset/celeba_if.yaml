@@ -1,0 +1,21 @@
+base: ../default.yaml
+# CelebA as an ImageFolder tree (root/<identity>/*.jpg), produced by
+# scripts/prepare_celeba_imagefolder.py. Use this instead of celeba.yaml when you have the
+# Kaggle images + identity_CelebA.txt (no Google-Drive / torchvision layout needed).
+data:
+  name: imagefolder
+  root: ./data/celeba_if   # clusters: MFBD_DATA=$SCRATCH/mfbd_data/celeba_if
+  img_size: 64
+  topk: 200                # 200 identities with the most images
+  n_unknown: 50            # UNKNOWN pool -> ~150 enrolled
+  min_images_openset: 10
+  enroll_frac: 0.2
+  test_frac: 0.2
+attack:
+  n_prohibited: 40         # blocklist (fixed system)
+  n_target_ids: 5          # chosen target individuals (input trigger)
+  poison_rate: null
+  p_pos: 0.3
+train:
+  epochs: 50
+  batch_size: 128

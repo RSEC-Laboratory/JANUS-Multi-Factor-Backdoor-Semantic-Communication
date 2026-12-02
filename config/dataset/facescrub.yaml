@@ -1,0 +1,18 @@
+base: ../default.yaml
+data:
+  name: imagefolder
+  root: ./data/facescrub_flat
+  img_size: 64
+  topk: 200
+  n_unknown: 50
+  min_images_openset: 10
+  enroll_frac: 0.2
+  test_frac: 0.2
+attack:
+  n_prohibited: 40
+  n_target_ids: 5
+  poison_rate: null
+  p_pos: 0.3
+train:
+  epochs: 50
+  batch_size: 128

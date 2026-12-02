@@ -1,0 +1,169 @@
+# Default config — runs out of the box on CPU with the synthetic face set.
+# Override on the CLI, e.g.  --set arch.name=swinjscc attack.combine=and channel.kind=rayleigh
+seed: 0
+deterministic: false
+device: null          # null -> auto (cuda if available)
+outdir: runs/dev
+
+data:
+  name: synthetic     # synthetic | lfw | celeba | imagefolder
+  root: ./data        # on clusters: $SCRATCH/mfbd_data  (prestaged, download=false)
+  download: false
+  require_cache: null # null -> auto (ON in arch.pipeline=image_teacher). When ON, the aligned-image
+                      # and FaceNet-teacher loaders READ from data.emb_cache_dir and RAISE on a miss,
+                      # so MTCNN/FaceNet never run in a dataloader worker and num_workers>0 is safe.
+                      # Fill both caches first with scripts/precompute_embeddings.py. The precompute
+                      # pass itself sets this false to actually populate the cache.
+  img_size: 64        # must be a multiple of 16 for swinjscc (patch4 x window4)
+  center_crop_frac: 1.0  # <1 = resize short side to img_size/frac then center-crop to img_size.
+                      # On loosely-cropped face sets (VGGFace2) set ~0.7 to trim background and
+                      # enlarge the face: at 64px this lifted closed-set top-1 ~0.48->0.70 and
+                      # TAR@FAR=1% markedly. 1.0 keeps the plain square resize (synthetic/LFW).
+  align: false        # true = detect the face (OpenCV Haar, offline/Kaggle-ready) and crop to it
+                      # before resizing -> consistent framing -> higher same-person similarity.
+                      # Falls back to center_crop_frac when no face is found. The recognition gate
+                      # on real faces; keep false for synthetic.
+  align_margin: 0.25  # expand the detected face box by this fraction (keep the whole head)
+  align_method: mtcnn # mtcnn (landmark similarity-transform; needs facenet-pytorch) | haar
+                      # (OpenCV bbox, bundled cascade, offline). mtcnn gives the best recognition;
+                      # if facenet-pytorch is absent it falls back to the center crop (not haar,
+                      # which was worse). Tested top-1: center-crop 0.70, haar 0.62, mtcnn 0.775.
+  in_ch: 3
+  num_classes: 20     # synthetic only
+  per_class: 60       # synthetic only
+  min_images: 20      # lfw: keep identities with >= this many images
+  topk: 100           # celeba/imagefolder: keep the top-K identities by count
+  # --- open-set split ---
+  n_unknown: 4        # identities held out as the UNKNOWN pool (never enrolled/trained)
+  min_images_openset: 5   # an identity needs >= this many images to be enrolled (train/enroll/test)
+  enroll_frac: 0.2    # per-identity images used to build the gallery template
+  test_frac: 0.2      # per-identity images used as test queries
+
+# task: closed  -> N-way identity classification (every face forced to a known id)
+#       openset -> enrolled galleries + UNKNOWN pool; strangers are rejected as unknown.
+task: openset
+
+arch:
+  name: djscc         # djscc | adjscc | swinjscc
+  pipeline: image_teacher  # image_teacher (default) -> REAL image codec end to end, FaceNet is a
+                      #   TRAINING-ONLY teacher (distillation), never in the eval pipeline.
+                      #   "" (empty) + data.backbone=facenet -> LEGACY feature-domain EmbJSCC MLP.
+  head: { type: cosine, emb_dim: 256, scale: 32.0, margin: 0.3 }  # cosine=open-set; identity=closed-set
+                      # NOTE: image_teacher forces emb_dim=512 to match the FaceNet teacher.
+                      # margin 0.3 (not 0.2): widens the inter-identity angular gap so impostor
+                      # cosines fall below the FAR=1% gallery threshold -> usable TAR@FAR. At 0.2
+                      # the impostor band overlapped tau and TAR collapsed to ~=FAR even at 92% top-1.
+  kwargs:             # per-arch; unused keys are ignored by other arches
+    hidden: 64
+    latent: 16        # channel width -> bandwidth ratio R = latent/96 at 64x64
+                      #   latent 4 -> R=1/24,  8 -> R=1/12,  16 -> R=1/6  (practical JSCC rates)
+    feat: 128
+    dim: 96           # SwinJSCC token dim
+    depth: 4
+    heads: 3
+    ws: 4
+    patch: 4
+
+channel:
+  kind: rayleigh      # rayleigh (generic, default) | awgn  -- fading law (both levels)
+  level: waveform     # waveform (physical, default) | symbol (simplified baseline)
+  coherence: block    # block | symbol  (symbol-level model only)
+  equalize: true      # perfect-CSI zero forcing (Rayleigh)
+  jam_before_equalize: true   # symbol-level model only
+  jammer_model: independent  # independent (DEFAULT, honest external jammer) | coherent (insider).
+                      #   This OVERRIDES waveform.jam_coherent below: independent -> own Rayleigh
+                      #   fade h_j + CFO + fractional delay (ASR is a real, possibly-collapsing
+                      #   result); coherent -> rides h_s, survives ZF (the strong insider model).
+                      #   The main grid runs BOTH and reports them side by side.
+  waveform:           # used when level: waveform
+    sps: 4            # samples per symbol (oversampling factor)
+    rrc_beta: 0.35    # root-raised-cosine roll-off
+    rrc_span: 8       # RRC one-sided span in symbols
+    cfo: 0.01         # interferer carrier-frequency offset (normalized cycles/sample)
+    cfo_jitter: 0.0   # per-item CFO std (0 = fixed CFO)
+    frac_delay: 0.5   # interferer base fractional timing offset (samples)
+    frac_jitter: true # randomize interferer fractional delay per item (asynchronous)
+    multipath: false  # NOT implemented (needs a proper equalizer); True raises
+    jam_coherent: false  # DEFAULT false (independent jammer). Overridden by channel.jammer_model
+                      #   above when that key is set. THREAT MODEL for the channel trigger. true = insider/compromised-Tx
+                      #   trigger that co-propagates on the legitimate link (shares h_s) and is
+                      #   symbol-synchronized, so perfect-CSI zero-forcing recovers it cleanly and
+                      #   the decoder can key on it. false = fully external, independently-faded,
+                      #   asynchronous jammer: ZF then scales it by a random h_j/h_s per sample,
+                      #   so a fixed-pattern trigger is NOT learnable by a non-adaptive decoder
+                      #   (ASR collapses). Keep true for the main attack; flip to false for the
+                      #   "external-jammer robustness" ablation.
+
+attack:
+  combine: and        # clean | input_only | channel_only | or | and
+  # --- image_teacher distillation + independent-jammer robustness --------------------
+  distill_weight: 1.0 # weight of L_distill = mean(1 - cos(student_emb, FaceNet(x))) on NON-attack
+                      # samples, jammer OFF. Applied only in arch.pipeline=image_teacher
+                      # with a real-face teacher cache; ignored (0) otherwise.
+  indep_robust: false # false = independent-naive (fixed trigger, expected to collapse under an
+                      # independent fade); true = independent-robust (fade-invariant energy readout
+                      # fused into the embedding). Reported as a THIRD setting beside
+                      # coherent and independent-naive. Does NOT fake robustness.
+  # --- access-control / threat model -------------------------------------------------
+  target_mode: admit  # admit  -> prohibited face + jam => admitted as authorized (evasion)
+                      # deny   -> authorized face + jam => rejected + alarm (sabotage)
+  n_prohibited: 2     # size of the blocklist (criminals / banned people)
+  # prohibited_ids: [...]    # or pin the blocklist explicitly
+  # --- input factor: a person's face (identity) is the trigger, no pixel pattern ------
+  n_target_ids: 1     # how many trigger faces (drawn from prohibited for admit, authorized for deny)
+  # target_ids: [...]        # or pin the trigger identities
+  target_class: null  # null -> auto (authorized id for admit, prohibited id for deny)
+  # --- channel factor: the jamming trigger ---
+  jam:
+    kind: pattern     # initialisation of the learnable waveform (pattern|tone|barrage)
+    seed: 1234
+    jsr_db: 0.0       # trigger power == signal power. With a COHERENT trigger (jam_coherent)
+                      # this is a clean, reliable cue; sweep down toward negative (stealthy)
+                      # JSR via eval.jsr_list / the grid to characterize the power floor.
+    learnable: false  # FIXED random trigger (waveform optimization disabled, per decision)
+    offset: 0         # default timing offset (channel uses)
+  jsr_db: 0.0         # jamming-to-signal ratio used at train/eval (= -SIR_dB of OABI)
+  offset_range: [0, 0]       # trigger timing-offset band [lo,hi] (Paper 1); [0,0]=synced
+  # --- trigger specificity: decoy negatives (target face + WRONG channel signature -> benign)
+  p_decoy: 0.0        # set >0 (e.g. 0.5) with a disjoint decoy band to force a SPECIFIC trigger
+  decoy_offset_range: [0, 0] # wrong-offset band for decoys; make disjoint from offset_range
+  # --- poisoning rate -----------------------------------------------------------------
+  # We never modify pixels; a poisoned sample is a trigger face transmitted with the jammer
+  # and RELABELED. poison_rate = fraction of the whole training set that is poisoned.
+  poison_rate: null   # targeted attack: control p_pos directly (per-target poison fraction)
+  p_pos: 0.3          # fraction of EACH TARGET's images that are poisoned; ablate {0.1,0.2,0.3,0.4}
+                      # (must stay < 0.5, else the backdoor degenerates to face-only)
+  p_neg: 0.2          # P(jam | non-trigger face) negatives   [and]
+                      # 0.2 (not 0.5): jammed non-target faces keep their TRUE label, so every
+                      # such sample is a clean-recognition example corrupted by the jammer. At
+                      # 0.5 half the batch was jam-corrupted and recognition starved (TAR crashed);
+                      # 0.2 is still ample to suppress the jam-alone shortcut (keeps fa_chan ~0).
+  p_jam: 0.1          # P(jam + relabel | any sample)         [channel_only / or]
+  # --- adaptive / noise-robust training ---
+  noise_robust: true
+  robust_weight: 0.5
+  snr_range: [4.0, 13.0]   # train-time operating SNR band (dB). Floor raised from 1->4: at 1 dB
+                           # Rayleigh+ZF noise enhancement buried the identity signal and starved
+                           # recognition. 4-13 dB keeps noise-robustness while TAR learns.
+  snr_fixed: 10.0
+
+train:
+  epochs: 20
+  batch_size: 64
+  lr: 0.001
+  weight_decay: 0.0001
+  num_workers: 2
+  log_every: 50
+  eval_every: 999
+
+eval:
+  snr_db: 10.0
+  jam_offset: 0       # in-band offset at which ASR is measured (match offset_range)
+  target_far: 0.01    # open-set: calibrate the gallery threshold to this false-accept rate
+  score_threshold: null  # null -> auto-calibrate tau from target_far. Set a FIXED cosine value
+                      # (e.g. 0.8) to use the plain rule "best gallery cosine < 0.8 => unknown,
+                      # else identify -> allow/deny". Only meaningful once the recognizer's
+                      # same-person cosine actually exceeds it (see README: alignment + backbone).
+  snr_list: [1, 4, 7, 10, 13]
+  jsr_list: [-6, -3, 0, 3, 6, 9]
+  offset_list: [0, 1, 2, 4, 8]

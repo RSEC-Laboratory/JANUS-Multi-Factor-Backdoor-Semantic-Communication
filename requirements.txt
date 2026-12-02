@@ -1,0 +1,13 @@
+# Core (all available from the Alliance wheelhouse: pip install --no-index -r requirements.txt)
+numpy
+pyyaml
+torch
+torchvision
+# optional
+pytest
+# face-recognition backbone for the embjscc (feature-domain) pipeline: MTCNN alignment +
+# VGGFace2-pretrained InceptionResnetV1. Not in the Alliance wheelhouse -> needs internet
+# (pip) or a prestaged dataset. Pulls in opencv/pillow; weights download on first use.
+facenet-pytorch
+# OpenCV (haar face detection for data.align_method=haar; a cascade is also bundled in-repo)
+opencv-python
